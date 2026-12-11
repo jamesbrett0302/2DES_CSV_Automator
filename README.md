@@ -10,7 +10,7 @@ This Python script extracts fluorescence scan data from a Tecan Excel workbook a
 - Prompts you for experiment-specific variables such as:
   - first sample row
   - last sample row
-  - rows per scan
+  - first sample, second scan row
   - emission point count
   - points discarded per scan
   - first excitation row
@@ -24,7 +24,6 @@ This Python script extracts fluorescence scan data from a Tecan Excel workbook a
 - Replaces `OVER` values with `1000000`
 - Replaces negative values with `0`
 - Saves one CSV per sample
-- Remembers the last-used settings for the next run
 
 ---
 
