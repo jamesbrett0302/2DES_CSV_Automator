@@ -2,7 +2,7 @@ import csv
 import json
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, simpledialog, messagebox
+from tkinter import filedialog, messagebox
 from openpyxl import load_workbook
 
 OVER_VALUE = 1000000
@@ -40,33 +40,6 @@ def pick_folder(title, initial_dir=""):
     return path
 
 
-def ask_string(title, prompt, initial=""):
-    root = tk.Tk()
-    root.withdraw()
-    value = simpledialog.askstring(title, prompt, initialvalue=str(initial), parent=root)
-    root.destroy()
-    return value
-
-
-def ask_int(title, prompt, initial):
-    while True:
-        root = tk.Tk()
-        root.withdraw()
-        value = simpledialog.askstring(title, prompt, initialvalue=str(initial), parent=root)
-        root.destroy()
-
-        if value is None:
-            raise SystemExit("Cancelled by user.")
-
-        try:
-            return int(value)
-        except ValueError:
-            root = tk.Tk()
-            root.withdraw()
-            messagebox.showerror("Invalid input", f"Please enter an integer for:\n{prompt}", parent=root)
-            root.destroy()
-
-
 def clean_value(value):
     if value == "OVER":
         return OVER_VALUE
@@ -95,26 +68,112 @@ def get_plate_name(plate_sheet, well_id):
 
 
 def choose_sheet_name(sheetnames, prompt, default_name):
-    sheet_list = "\n".join(sheetnames)
-    while True:
-        chosen = ask_string(
-            "Sheet Selection",
-            f"{prompt}\n\nAvailable sheets:\n{sheet_list}",
-            default_name
-        )
-        if chosen is None:
-            raise SystemExit("Cancelled by user.")
-        if chosen in sheetnames:
-            return chosen
+    root = tk.Tk()
+    root.title("Sheet Selection")
+    root.geometry("500x320")
 
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showerror(
-            "Invalid sheet name",
-            f"'{chosen}' is not one of the workbook sheets.\n\nAvailable sheets:\n{sheet_list}",
-            parent=root
-        )
+    tk.Label(root, text=prompt, font=("Arial", 11, "bold")).pack(pady=(10, 5))
+    tk.Label(root, text="Available sheets:").pack()
+
+    listbox = tk.Listbox(root, height=min(len(sheetnames), 10), width=40)
+    for name in sheetnames:
+        listbox.insert(tk.END, name)
+    listbox.pack(pady=5)
+
+    if default_name in sheetnames:
+        idx = sheetnames.index(default_name)
+        listbox.selection_set(idx)
+        listbox.see(idx)
+
+    selected = {"value": None}
+
+    def confirm():
+        selection = listbox.curselection()
+        if not selection:
+            messagebox.showerror("No selection", "Please select a worksheet.", parent=root)
+            return
+        selected["value"] = sheetnames[selection[0]]
         root.destroy()
+
+    def cancel():
+        root.destroy()
+
+    button_frame = tk.Frame(root)
+    button_frame.pack(pady=10)
+
+    tk.Button(button_frame, text="OK", width=12, command=confirm).pack(side=tk.LEFT, padx=5)
+    tk.Button(button_frame, text="Cancel", width=12, command=cancel).pack(side=tk.LEFT, padx=5)
+
+    root.mainloop()
+
+    if selected["value"] is None:
+        raise SystemExit("Cancelled by user.")
+
+    return selected["value"]
+
+
+def ask_variables(settings):
+    root = tk.Tk()
+    root.title("Tecan Export Variables")
+    root.geometry("520x420")
+
+    entries = {}
+
+    fields = [
+        ("first_sample_row", "First sample row", settings.get("first_sample_row", 36)),
+        ("last_sample_row", "Last sample row", settings.get("last_sample_row", 75)),
+        ("first_sample_second_scan_row", "First sample, second scan row", settings.get("first_sample_second_scan_row", 105)),
+        ("emission_point_count", "Emission point count", settings.get("emission_point_count", 115)),
+        ("points_discarded_per_scan", "Points discarded per scan", settings.get("points_discarded_per_scan", 3)),
+        ("first_excitation_row", "First excitation row", settings.get("first_excitation_row", 21)),
+        ("last_excitation_row", "Last excitation row", settings.get("last_excitation_row", 2643)),
+        ("emission_row", "Emission wavelength row", settings.get("emission_row", 35)),
+    ]
+
+    tk.Label(
+        root,
+        text="Enter export settings",
+        font=("Arial", 12, "bold")
+    ).grid(row=0, column=0, columnspan=2, pady=(10, 15))
+
+    for i, (key, label, default) in enumerate(fields, start=1):
+        tk.Label(root, text=label, anchor="w", width=28).grid(row=i, column=0, padx=10, pady=5, sticky="w")
+        entry = tk.Entry(root, width=20)
+        entry.insert(0, str(default))
+        entry.grid(row=i, column=1, padx=10, pady=5, sticky="w")
+        entries[key] = entry
+
+    result = {"values": None}
+
+    def submit():
+        values = {}
+        try:
+            for key in entries:
+                values[key] = int(entries[key].get().strip())
+
+            if values["first_sample_second_scan_row"] <= values["first_sample_row"]:
+                raise ValueError("First sample, second scan row must be greater than first sample row.")
+
+            result["values"] = values
+            root.destroy()
+        except ValueError as e:
+            messagebox.showerror("Invalid input", str(e), parent=root)
+
+    def cancel():
+        root.destroy()
+
+    button_frame = tk.Frame(root)
+    button_frame.grid(row=len(fields) + 1, column=0, columnspan=2, pady=20)
+
+    tk.Button(button_frame, text="OK", width=12, command=submit).pack(side=tk.LEFT, padx=5)
+    tk.Button(button_frame, text="Cancel", width=12, command=cancel).pack(side=tk.LEFT, padx=5)
+
+    root.mainloop()
+
+    if result["values"] is None:
+        raise SystemExit("Cancelled by user.")
+
+    return result["values"]
 
 
 def main():
@@ -138,14 +197,17 @@ def main():
     if not output_folder:
         raise SystemExit("No output folder selected.")
 
-    first_sample_row = ask_int("Flow Variables", "First sample row", settings.get("first_sample_row", 36))
-    last_sample_row = ask_int("Flow Variables", "Last sample row", settings.get("last_sample_row", 75))
-    rows_per_scan = ask_int("Flow Variables", "Rows per scan", settings.get("rows_per_scan", 69))
-    emission_point_count = ask_int("Flow Variables", "Emission point count", settings.get("emission_point_count", 115))
-    points_discarded_per_scan = ask_int("Flow Variables", "Points discarded per scan", settings.get("points_discarded_per_scan", 3))
-    first_excitation_row = ask_int("Flow Variables", "First excitation row", settings.get("first_excitation_row", 21))
-    last_excitation_row = ask_int("Flow Variables", "Last excitation row", settings.get("last_excitation_row", 2643))
-    emission_row = ask_int("Flow Variables", "Emission wavelength row", settings.get("emission_row", 35))
+    values = ask_variables(settings)
+
+    first_sample_row = values["first_sample_row"]
+    last_sample_row = values["last_sample_row"]
+    first_sample_second_scan_row = values["first_sample_second_scan_row"]
+    rows_per_scan = first_sample_second_scan_row - first_sample_row
+    emission_point_count = values["emission_point_count"]
+    points_discarded_per_scan = values["points_discarded_per_scan"]
+    first_excitation_row = values["first_excitation_row"]
+    last_excitation_row = values["last_excitation_row"]
+    emission_row = values["emission_row"]
 
     number_of_scans = ((last_excitation_row - first_excitation_row) // rows_per_scan) + 1
 
@@ -158,8 +220,8 @@ def main():
     default_plate_sheet = settings.get("plate_sheet_name", wb.sheetnames[0])
     default_raw_sheet = settings.get("raw_sheet_name", wb.sheetnames[1] if len(wb.sheetnames) > 1 else wb.sheetnames[0])
 
-    plate_sheet_name = choose_sheet_name(wb.sheetnames, "Enter the plate map sheet name", default_plate_sheet)
-    raw_sheet_name = choose_sheet_name(wb.sheetnames, "Enter the raw data sheet name", default_raw_sheet)
+    plate_sheet_name = choose_sheet_name(wb.sheetnames, "Select the plate map sheet", default_plate_sheet)
+    raw_sheet_name = choose_sheet_name(wb.sheetnames, "Select the raw data sheet", default_raw_sheet)
 
     plate_sheet = wb[plate_sheet_name]
     raw_sheet = wb[raw_sheet_name]
@@ -168,7 +230,8 @@ def main():
     print("Using raw data sheet:", raw_sheet.title)
     print("First sample row:", first_sample_row)
     print("Last sample row:", last_sample_row)
-    print("Rows per scan:", rows_per_scan)
+    print("First sample, second scan row:", first_sample_second_scan_row)
+    print("Calculated rows per scan:", rows_per_scan)
     print("Emission point count:", emission_point_count)
     print("Points discarded per scan:", points_discarded_per_scan)
     print("First excitation row:", first_excitation_row)
@@ -257,6 +320,7 @@ def main():
     settings["last_output_dir"] = str(Path(output_folder))
     settings["first_sample_row"] = first_sample_row
     settings["last_sample_row"] = last_sample_row
+    settings["first_sample_second_scan_row"] = first_sample_second_scan_row
     settings["rows_per_scan"] = rows_per_scan
     settings["emission_point_count"] = emission_point_count
     settings["points_discarded_per_scan"] = points_discarded_per_scan
